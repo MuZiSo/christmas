@@ -247,12 +247,15 @@
   /* ----------------------------------------------------------------- state */
   var W = 0, H = 0, cx = 0, cy = 0, treeH = 600, baseR = 200, dpr = 1;
   var view = { bg: null, tight: false, scale: 1 };
-  var tree = [], stars = [], flakes = [], sparks = [];
+  var tree = [], stars = [], flakes = [], sparks = [], motes = [];
+  var bloomCanvas = document.createElement("canvas");
+  var bloomCtx = bloomCanvas.getContext("2d");
 
   var rot = 0, spinOffset = 0, spinTarget = 0;
   var tilt = 0, tiltTarget = 0;
   var time = 0, last = 0, reflect = true, paused = false;
   var lastW = 0, lastH = 0, needleDensity = 1;
+  var hqMode = /(\?|&)hq=1/.test(window.location.search);
 
   var warmBlob = softBlob([255, 168, 86], 0.55);
   var tealBlob = softBlob([56, 148, 176], 0.5);
@@ -266,6 +269,9 @@
     canvas.style.width = W + "px";
     canvas.style.height = H + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    bloomCanvas.width = Math.max(1, Math.round(W / 4));
+    bloomCanvas.height = Math.max(1, Math.round(H / 4));
   }
 
   function layout() {
@@ -289,6 +295,7 @@
     buildTree();
     buildStars();
     buildSnow();
+    buildMotes();
 
     lastW = W;
     lastH = H;
@@ -365,32 +372,36 @@
     }
 
     /* a few glowing baubles hanging in the branches */
-    var baubles = tight ? 9 : 16;
+    var baubles = tight ? 11 : 18;
     for (var o = 0; o < baubles; o++) {
       var to = 0.08 + rand() * 0.72;
       var ao = rand() * TAU;
-      var ro = baseR * Math.pow(1 - to, 1.03) * (0.9 + rand() * 0.1);
+      var ro = baseR * Math.pow(1 - to, 1.03) * (0.88 + rand() * 0.12);
       var oc = rand() < 0.34 ? COLOR.rose : (rand() < 0.5 ? COLOR.gold : COLOR.ice);
       tree.push({
         x: Math.cos(ao) * ro,
         y: -treeH / 2 + to * treeH,
         z: Math.sin(ao) * ro,
         spr: glow(oc, true),
-        size: 3.2 + rand() * 1.9,
+        size: 3.4 + rand() * 2.2,
         glow: 12.5,
         alpha: 0.95,
         speed: 0.2 + rand() * 0.35,
         phase: rand() * TAU,
+        bauble: true,
         light: true
       });
     }
 
-    /* pine needles */
+    /* pine needles: dense luminous cone with a soft 9-tier ripple in the silhouette */
     for (var j = 0; j < foliage; j++) {
       var u = rand();
       var tt = 1 - Math.sqrt(1 - u);
       var ang = rand() * TAU;
-      var rr = baseR * Math.pow(1 - tt, 1.0) * (0.40 + 0.60 * Math.pow(rand(), 0.24));
+      var ripple = 0.955 + 0.045 * Math.cos(tt * Math.PI * 2 * 9 + 0.6);
+      var coneR = baseR * Math.pow(1 - tt, 1.0);
+      var rr = coneR * (0.40 + 0.60 * Math.pow(rand(), 0.24)) * ripple;
+      var edge = Math.min(1.25, rr / Math.max(1, coneR));      /* rim light on the silhouette */
       var deep = rand() < 0.62;
       tree.push({
         x: Math.cos(ang) * rr,
@@ -398,8 +409,29 @@
         z: Math.sin(ang) * rr,
         spr: null,
         css: deep ? "rgb(36,112,82)" : "rgb(92,192,142)",
-        size: 1.25 + rand() * 1.9,
-        alpha: (deep ? 0.15 : 0.09) + rand() * 0.24,
+        size: 1.35 + rand() * 2.1,
+        alpha: ((deep ? 0.17 : 0.10) + rand() * 0.26) * (0.45 + 0.78 * edge),
+        keep: rand(),
+        speed: 0,
+        phase: 0,
+        light: false
+      });
+    }
+    /* frost along the outer branches — reads as snow dusting the silhouette */
+    var frost = Math.round(foliage * 0.13);
+    for (var f = 0; f < frost; f++) {
+      var fu = rand();
+      var ft = 1 - Math.sqrt(1 - fu);
+      var fa = rand() * TAU;
+      var fr = baseR * Math.pow(1 - ft, 1.0) * (0.80 + rand() * 0.22);
+      tree.push({
+        x: Math.cos(fa) * fr,
+        y: -treeH / 2 + ft * treeH,
+        z: Math.sin(fa) * fr,
+        spr: null,
+        css: "rgb(206,236,255)",
+        size: 1.1 + rand() * 1.5,
+        alpha: 0.10 + rand() * 0.22,
         keep: rand(),
         speed: 0,
         phase: 0,
@@ -438,6 +470,24 @@
         freq: 0.4 + rand() * 1.1,
         size: 2.8 + rand() * 6.2,
         alpha: 0.16 + rand() * 0.42
+      });
+    }
+  }
+
+  function buildMotes() {
+    motes = [];
+    var n = view.tight ? 42 : 78;
+    for (var i = 0; i < n; i++) {
+      motes.push({
+        a: rand() * TAU,
+        r: baseR * (0.12 + rand() * 1.0),
+        y: -treeH * 0.55 + rand() * treeH * 1.15,
+        vy: 3 + rand() * 11,
+        size: 0.9 + rand() * 2.0,
+        alpha: 0.08 + rand() * 0.30,
+        phase: rand() * TAU,
+        speed: 0.5 + rand() * 1.4,
+        spr: glow(rand() < 0.55 ? COLOR.gold : COLOR.white, true)
       });
     }
   }
@@ -513,6 +563,8 @@
       var tw;
       if (p.light) {
         tw = 0.68 + 0.32 * Math.sin(time * p.speed + p.phase);
+        /* slow brightness wave sweeping up the tree */
+        tw *= 0.80 + 0.20 * Math.sin(time * 1.05 - (p.y + treeH / 2) * 0.016);
       } else {
         tw = 1;
       }
@@ -567,6 +619,7 @@
     }
 
     /* lights */
+    var whiteDot = glow(COLOR.white, true);
     for (i = 0; i < tree.length; i++) {
       p = tree[i];
       if (!p.light) continue;
@@ -574,6 +627,13 @@
       var dd = p.sz * p.glow;
       ctx.globalAlpha = p.vis > 1 ? 1 : p.vis;
       img.drawImage(p.spr, p.sx - dd / 2, p.sy - dd / 2, dd, dd);
+
+      /* specular glint so baubles read as glass, not flat dots */
+      if (p.bauble) {
+        var hr = dd * 0.16;
+        ctx.globalAlpha = Math.min(1, p.vis) * 0.95;
+        img.drawImage(whiteDot, p.sx - dd * 0.13 - hr, p.sy - dd * 0.13 - hr, hr * 2, hr * 2);
+      }
     }
 
     ctx.globalAlpha = 1;
@@ -601,6 +661,21 @@
     ctx.drawImage(glow(COLOR.white, false), sx - flare / 2, sy - flare * 0.042, flare, flare * 0.084);
     ctx.globalAlpha = 0.34;
     ctx.drawImage(glow(COLOR.white, false), sx - flare * 0.035, sy - flare * 0.3, flare * 0.07, flare * 0.6);
+
+    /* slow-rotating sparkle cross around the star */
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(t * 0.13);
+    var arm = treeH * 0.17 * pulse;
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(glow(COLOR.white, false), -arm, -arm * 0.034, arm * 2, arm * 0.068);
+    ctx.drawImage(glow(COLOR.white, false), -arm * 0.034, -arm, arm * 0.068, arm * 2);
+    ctx.rotate(Math.PI / 4);
+    var arm2 = arm * 0.5;
+    ctx.globalAlpha = 0.3;
+    ctx.drawImage(glow(COLOR.white, false), -arm2, -arm2 * 0.03, arm2 * 2, arm2 * 0.06);
+    ctx.drawImage(glow(COLOR.white, false), -arm2 * 0.03, -arm2, arm2 * 0.06, arm2 * 2);
+    ctx.restore();
 
     ctx.globalAlpha = 1;
 
@@ -656,6 +731,53 @@
       ctx.drawImage(glow(COLOR.white, false), f.x - d / 2, f.y - d / 2, d, d);
     }
     ctx.globalAlpha = 1;
+  }
+
+  function updateMotes(dt) {
+    for (var i = 0; i < motes.length; i++) {
+      var m = motes[i];
+      m.y += m.vy * dt;
+      if (m.y > treeH * 0.62) {
+        m.y = -treeH * 0.6;
+        m.a = rand() * TAU;
+        m.r = baseR * (0.12 + rand() * 1.0);
+      }
+    }
+  }
+
+  function drawMotes(ca, sa, ct, st) {
+    var focal = 1500;
+    var scale = view.scale;
+    ctx.globalCompositeOperation = "lighter";
+    for (var i = 0; i < motes.length; i++) {
+      var m = motes[i];
+      var mx = Math.cos(m.a) * m.r;
+      var mz = Math.sin(m.a) * m.r;
+      var rx = mx * ca - mz * sa;
+      var rz = mx * sa + mz * ca;
+      var ry = m.y * ct - rz * st;
+      var rd = m.y * st + rz * ct;
+      var persp = focal / (focal - rd);
+      var a = m.alpha * (0.55 + 0.45 * Math.sin(time * m.speed + m.phase));
+      if (a <= 0.012) continue;
+      var d = m.size * scale * persp * 4.5;
+      ctx.globalAlpha = a;
+      ctx.drawImage(m.spr, cx + rx * persp - d / 2, cy - ry * persp - d / 2, d, d);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* cheap bloom: shrink the finished frame, add it back on top */
+  function drawBloom() {
+    var bw = bloomCanvas.width, bh = bloomCanvas.height;
+    if (!bw || !bh) return;
+    bloomCtx.globalCompositeOperation = "copy";
+    bloomCtx.drawImage(canvas, 0, 0, bw, bh);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.12;
+    ctx.drawImage(bloomCanvas, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
   }
 
   function spawn(x, y) {
@@ -726,10 +848,13 @@
     project(ca, sa, ct, st);
     drawGround();
     drawTree();
+    updateMotes(dt);
+    drawMotes(ca, sa, ct, st);
     drawStar(time, ct, st);
     drawSnow();
     updateSparks(dt);
     drawSparks();
+    drawBloom();
   }
 
   /* ------------------------------------------------------------------ music */
@@ -1064,17 +1189,18 @@
   window.requestAnimationFrame(frame);
 
   window.setTimeout(function () {
+    if (hqMode) return;
     var frames = 0;
     var start = performance.now();
     var probe = function () {
       frames++;
       if (frames > 90) {
         var elapsed = performance.now() - start;
-        if (elapsed > 3600) {
-          needleDensity = 0.6;
+        if (elapsed > 6200) {
+          needleDensity = 0.65;
           reflect = false;
           flakes.length = Math.max(40, Math.floor(flakes.length * 0.45));
-        } else if (elapsed > 2600) {
+        } else if (elapsed > 4200) {
           reflect = false;
           flakes.length = Math.max(40, Math.floor(flakes.length * 0.55));
         }
